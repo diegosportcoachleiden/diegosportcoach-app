@@ -319,8 +319,36 @@ async function refreshSession() {
   }
 
   showApp();
+  updateWeather();
 }
+async function updateWeather() {
+  if (!session || isPasswordRecovery) return;
 
+  const temp = document.getElementById("dscWeatherTemp");
+  const desc = document.getElementById("dscWeatherDescription");
+  const details = document.getElementById("dscWeatherDetails");
+
+  if (!temp || !desc || !details) return;
+
+  try {
+    const { data, error } = await supabaseClient.functions.invoke("get-weather");
+
+    if (error || !data || data.error) {
+      throw new Error("Weer niet beschikbaar");
+    }
+
+    temp.textContent = Math.round(data.temperature) + "°C";
+    desc.textContent = data.condition;
+    details.textContent =
+      "💨 " + Math.round(data.wind) +
+      " km/u | 💧 " + data.rain + " mm";
+
+  } catch (error) {
+    temp.textContent = "--°C";
+    desc.textContent = "Weer tijdelijk niet beschikbaar";
+    details.textContent = "De Vink - Leiden/Voorschoten";
+  }
+}
 /* =========================
    ACCOUNT AANMAKEN
 ========================= */
