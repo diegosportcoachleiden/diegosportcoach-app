@@ -321,6 +321,7 @@ async function refreshSession() {
   showApp();
   updateWeather();
 }
+setInterval(updateWeather, 15 * 60 * 1000);
 async function updateWeather() {
   if (!session || isPasswordRecovery) return;
 
@@ -342,7 +343,22 @@ async function updateWeather() {
     details.textContent =
       "💨 " + Math.round(data.wind) +
       " km/u | 💧 " + data.rain + " mm";
+const updated = document.createElement("div");
+updated.style.cssText =
+  "font-size:11px;color:#ff7900;margin-top:8px;line-height:1.5;text-align:center;";
 
+updated.textContent = "Bijgewerkt om " +
+  new Date().toLocaleTimeString("nl-NL", {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Europe/Amsterdam"
+  });
+
+const refresh = document.createElement("div");
+refresh.style.cssText = "font-size:10px;color:#bbb;";
+refresh.textContent = "Elke 15 min. vernieuwd";
+
+details.append(updated, refresh);
   } catch (error) {
     temp.textContent = "--°C";
     desc.textContent = "Weer tijdelijk niet beschikbaar";
