@@ -11,6 +11,15 @@
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="7695612B-289E-4BA7-A2F8-6120C481C2FC.PNG">
 <link rel="stylesheet" href="style.css?v=103">
+<style>
+#dscNewAnnouncement { display:flex; align-items:center; justify-content:center; gap:9px; width:100%; margin:0 0 10px; padding:8px; border:0; background:transparent; color:#c91d25; font:inherit; font-weight:800; cursor:pointer; }
+#dscNewAnnouncement[hidden] { display:none !important; }
+#dscNewAnnouncement .dsc-bell { position:relative; display:inline-flex; }
+#dscUnreadCount { position:absolute; top:-7px; right:-8px; min-width:17px; height:17px; padding:0 3px; border-radius:20px; background:#c91d25; color:white; font-size:11px; line-height:17px; text-align:center; box-sizing:border-box; }
+#dscNewAnnouncement .dsc-new-label { animation:dscNoticePulse 1.8s ease-in-out 3; }
+@keyframes dscNoticePulse { 50% { opacity:.55; } }
+@media (prefers-reduced-motion:reduce) { #dscNewAnnouncement .dsc-new-label { animation:none; } }
+</style>
 </head>
 
 <body>
@@ -311,6 +320,10 @@
 </div>
   </div>
       </section>
+<button id="dscNewAnnouncement" type="button" hidden aria-controls="announcementBox">
+  <span class="dsc-bell" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span id="dscUnreadCount">1</span></span>
+  <span class="dsc-new-label" id="dscNewAnnouncementLabel">NIEUW BERICHT!</span>
+</button>
 <section id="announcementBox" class="card hidden">
   <details>
     <summary style="cursor:pointer;font-weight:800;color:#a34f16;">
@@ -852,7 +865,7 @@
 ></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="app.js?v=104"></script>
+<script src="app.js?v=105"></script>
 
 <script>
 (() => {
