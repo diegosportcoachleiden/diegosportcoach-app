@@ -3961,6 +3961,53 @@ document.addEventListener('click', async event => {
      MEDEDELINGEN VOOR KLANTEN
   ========================= */
 
+  let noticeRequest = 0;
+  let noticeUser = null;
+  let noticeKeys = [];
+  let noticeRead = new Set();
+  const noticeButton = $('#dscNewAnnouncement');
+  const noticeDetails = $('#announcementBox details');
+  function updateNotice() {
+    if (!noticeButton) return;
+    const count = session?.user?.id === noticeUser ? noticeKeys.filter(k => !noticeRead.has(k)).length : 0;
+    noticeButton.hidden = !count;
+    $('#dscUnreadCount').textContent = count > 99 ? '99+' : String(count);
+    $('#dscNewAnnouncementLabel').textContent = count === 1 ? 'NIEUW BERICHT!' : 'NIEUWE BERICHTEN!';
+    noticeButton.setAttribute('aria-label', `${count} ongelezen mededelingen bekijken`);
+  }
+  function markNoticesRead() {
+    if (!noticeUser || session?.user?.id !== noticeUser) return;
+    noticeKeys.forEach(k => noticeRead.add(k));
+    try { localStorage.setItem('dsc-ann-read-v1:' + noticeUser, JSON.stringify([...noticeRead])); } catch (_) {}
+    updateNotice();
+  }
+  noticeDetails?.querySelector('summary')?.addEventListener('click', () => {
+    if (!noticeDetails.open) markNoticesRead();
+  });
+  noticeButton?.addEventListener('click', () => {
+    if (noticeDetails) noticeDetails.open = true;
+    markNoticesRead();
+  });
+  function refreshNotices() {
+    if (!session?.user || isPasswordRecovery || document.visibilityState !== 'visible') return;
+    if ($('#appView')?.classList.contains('hidden')) return;
+    toonAlleMededelingen().catch(e => console.error('Mededelingen vernieuwen:', e));
+  }
+  document.addEventListener('visibilitychange', refreshNotices);
+  window.addEventListener('pageshow', refreshNotices);
+  window.addEventListener('focus', refreshNotices);
+  setInterval(refreshNotices, 30000);
+  supabaseClient.auth.onAuthStateChange((_event, nextSession) => {
+    if (nextSession?.user?.id !== noticeUser) {
+      ++noticeRequest;
+      noticeUser = null;
+      noticeKeys = [];
+      noticeRead = new Set();
+      if (noticeButton) noticeButton.hidden = true;
+      if (noticeDetails) noticeDetails.open = false;
+    }
+  });
+
   async function toonAlleMededelingen() {
     const vak = document.getElementById(
       'announcementBox'
@@ -3968,12 +4015,14 @@ document.addEventListener('click', async event => {
 
     if (!vak || !session?.user) return;
 
+    const userId = session.user.id;
+    const request = ++noticeRequest;
     const vandaag = datumVandaag();
 
     const { data, error } = await supabaseClient
       .from('announcements')
       .select(
-        'title,message,starts_at,ends_at,created_at'
+        'id,title,message,starts_at,ends_at,created_at'
       )
       .eq('active', true)
       .lte('starts_at', vandaag)
@@ -3985,6 +4034,7 @@ document.addEventListener('click', async event => {
       })
       .limit(100);
 
+    if (request !== noticeRequest || session?.user?.id !== userId) return;
     if (error) {
       console.error(
         'Mededelingen ophalen:',
@@ -4040,10 +4090,15 @@ document.addEventListener('click', async event => {
       `)
       .join('');
 
-    vak.classList.toggle(
-      'hidden',
-      !(data || []).length
-    );
+    vak.classList.toggle('hidden', !(data || []).length);
+    if (noticeUser !== userId) {
+      noticeUser = userId;
+      noticeRead = new Set();
+      try { noticeRead = new Set(JSON.parse(localStorage.getItem('dsc-ann-read-v1:' + userId) || '[]')); } catch (_) {}
+      if (noticeDetails) noticeDetails.open = false;
+    }
+    noticeKeys = (data || []).map(b => JSON.stringify([b.id,b.created_at,b.title,b.message,b.starts_at,b.ends_at]));
+    updateNotice();
   }
 
 
