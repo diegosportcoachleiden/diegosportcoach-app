@@ -832,6 +832,7 @@ if (!displayLessons.length) {
 <button
   type="button"
   data-attendees="${esc(String(l.id))}"
+  data-attendee-count="${count}"
   style="
     display:block;
     margin-top:12px;
@@ -907,7 +908,7 @@ $$('[data-attendees]').forEach(button => {
 
     if (!listBox.classList.contains('hidden')) {
       listBox.classList.add('hidden');
-      button.textContent = '👥 Bekijk deelnemers';
+      button.textContent = `👥 Bekijk deelnemers (${button.dataset.attendeeCount})`;
       return;
     }
 
@@ -946,7 +947,7 @@ const names = [
           ).join('')
         : 'Nog geen deelnemers ingeschreven.';
 
-      button.textContent = '👥 Verberg deelnemers';
+      button.textContent = `👥 Verberg deelnemers (${button.dataset.attendeeCount})`;
 
     } catch (error) {
       console.error(error);
