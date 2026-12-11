@@ -900,6 +900,10 @@ if (!displayLessons.length) {
 $$('[data-attendees]').forEach(button => {
   button.onclick = async () => {
     const id = button.dataset.attendees;
+    const attendeeCount = button.dataset.attendeeCount ?? button.textContent.match(/\((\d+)\)/)?.[1] ?? "0";
+    const setAttendeeLabel = (opened) => {
+      button.textContent = `👥 ${opened ? "Verberg" : "Bekijk"} deelnemers (${attendeeCount})`;
+    };
 
     const listBox = $$('[data-attendees-list]')
       .find(el => el.dataset.attendeesList === id);
@@ -908,12 +912,13 @@ $$('[data-attendees]').forEach(button => {
 
     if (!listBox.classList.contains('hidden')) {
       listBox.classList.add('hidden');
-      button.textContent = `👥 Bekijk deelnemers (${button.dataset.attendeeCount})`;
+      setAttendeeLabel(false);
       return;
     }
 
     button.disabled = true;
     listBox.classList.remove('hidden');
+    setAttendeeLabel(true);
     listBox.textContent = 'Deelnemers laden...';
 
     try {
@@ -947,7 +952,7 @@ const names = [
           ).join('')
         : 'Nog geen deelnemers ingeschreven.';
 
-      button.textContent = `👥 Verberg deelnemers (${button.dataset.attendeeCount})`;
+      setAttendeeLabel(true);
 
     } catch (error) {
       console.error(error);
