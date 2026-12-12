@@ -833,6 +833,17 @@
   </section>
 </details>
 
+<details class="admin-fold" id="dscSportAdminFold">
+  <summary>🏆 Sportprestaties</summary>
+  <section class="card">
+    <h2>Sportprestaties</h2>
+    <p>Oude trainingen + nieuwe aanwezigheden + correcties. Dit verandert geen trainingstegoed.</p>
+    <input id="dscSportSearch" type="search" placeholder="Zoek deelnemer..." autocomplete="off">
+    <button id="dscSportRefresh" type="button" class="secondary">↻ Vernieuwen</button>
+    <p id="dscSportStatus" role="status" aria-live="polite"></p>
+    <div id="dscSportRows"></div>
+  </section>
+</details>
 <!-- TRAININGSADMINISTRATIE -->
 <details class="admin-fold">
   <summary>📊 Trainingsadministratie</summary>
@@ -865,7 +876,7 @@
 ></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="app.js?v=106"></script>
+<script src="app.js?v=108"></script>
 
 <script>
 (() => {

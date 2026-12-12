@@ -266,6 +266,7 @@ function showApp() {
   $('#adminView')?.classList.add('hidden');
   $('#logoutBtn')?.classList.remove('hidden');
 
+  dscStatsGeladenVoor = null;
   showHomeScreenTip();
 
   const adminButton = $('#adminTabBtn');
@@ -541,6 +542,9 @@ let dscStatsGeladenVoor = null;
 
 async function laadSportprestaties() {
   if (!profile?.id || dscStatsGeladenVoor === profile.id) return;
+  $('#dscTotaalTrainingen').textContent = "–";
+  $('#dscMotivatieTekst').textContent = "Jouw prestaties worden geladen...";
+  $('#dscMotivatieBalk').style.width = "0%";
 
   const gebruikerId = profile.id;
   dscStatsGeladenVoor = gebruikerId;
@@ -554,6 +558,7 @@ async function laadSportprestaties() {
   if (error) {
     console.error('Sportprestaties ophalen mislukt:', error);
     dscStatsGeladenVoor = null;
+    $('#dscMotivatieTekst').textContent = 'Sportprestaties ophalen mislukt.';
     return;
   }
 
@@ -4665,3 +4670,103 @@ document.addEventListener('click', async event => {
 
 })();
 
+
+/* Sportprestaties beheer */
+(() => {
+  const fold = $('#dscSportAdminFold');
+  const box = $('#dscSportRows');
+  const status = $('#dscSportStatus');
+  const search = $('#dscSportSearch');
+  if (!fold || !box || !status || !search) return;
+  let rows = [], accounts = [], busy = false, owner = null;
+  const allowed = () => isAdmin && !!profile?.id;
+  const message = t => { status.textContent = t; };
+  function draw() {
+    box.replaceChildren();
+    if (!allowed() || owner !== profile.id) return;
+    const query = search.value.trim().toLocaleLowerCase('nl');
+    const matches = rows.filter(r => String(r.naam || '').toLocaleLowerCase('nl').includes(query));
+    message(`${matches.length} deelnemers`);
+    matches.forEach(r => {
+      const card = document.createElement('div');
+      card.style.cssText = 'border:1px solid #ddd;border-radius:14px;padding:12px;margin:10px 0';
+      const name = document.createElement('strong'); name.textContent = r.naam || 'Onbekend';
+      const info = document.createElement('p');
+      info.textContent = `Oud: ${r.oude_trainingen ?? 0} · Nieuw: ${r.nieuwe_trainingen ?? 0} · Correctie: ${r.correctie ?? 0}`;
+      const total = document.createElement('p'); total.textContent = `Totaal: ${r.totaal_trainingen ?? 0} trainingen`;
+      total.style.cssText = 'font-weight:800;color:#a34f16';
+      card.append(name, info, total);
+      const controls = document.createElement('div'); controls.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap';
+      for (const delta of [-1, 1]) {
+        const b = document.createElement('button'); b.type='button'; b.className='secondary'; b.textContent=delta>0?'+1':'−1';
+        b.disabled = busy || (!r.account_id && r.historisch_id == null) || (delta<0 && Number(r.totaal_trainingen)<=0);
+        b.onclick=()=>change(r,delta); controls.append(b);
+      }
+      card.append(controls);
+      if (!r.account_id && r.historisch_id != null) {
+        const select = document.createElement('select'); select.style.cssText='width:100%;margin-top:10px';
+        select.add(new Option('Kies klantaccount…',''));
+        accounts.forEach(a=>select.add(new Option(a.name || a.id,a.id)));
+        const b=document.createElement('button'); b.type='button'; b.className='secondary'; b.textContent='Koppel account'; b.disabled=busy;
+        b.onclick=()=>{ if(select.value) link(r,select.value); else message('Kies eerst een account.'); };
+        card.append(select,b);
+      } else if(r.account_id) {
+        const label=document.createElement('small'); label.textContent='✓ Account gekoppeld'; card.append(label);
+      }
+      box.append(card);
+    });
+  }
+  async function load() {
+    if (!allowed() || busy) return;
+    busy=true; owner=profile.id; box.replaceChildren(); message('Sportprestaties laden…');
+    const id=owner;
+    try {
+      const all=[];
+      for(let offset=0;;offset+=1000){
+        const {data,error}=await supabaseClient.rpc('dsc_admin_sportprestaties').order('persoon_id').range(offset,offset+999);
+        if(error) throw error; all.push(...(data||[])); if((data||[]).length<1000) break;
+      }
+      const users=[];
+      for(let offset=0;;offset+=1000){
+        const {data,error}=await supabaseClient.from('profiles').select('id,name').order('id').range(offset,offset+999);
+        if(error) throw error; users.push(...(data||[])); if((data||[]).length<1000) break;
+      }
+      if(!allowed() || profile.id!==id) return;
+      rows=all.sort((a,b)=>String(a.naam||'').localeCompare(String(b.naam||''),'nl'));
+      accounts=users.sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''),'nl'));
+      busy=false; draw();
+    } catch(e){ rows=[]; box.replaceChildren(); message('Ophalen mislukt: '+e.message); }
+    finally {busy=false;}
+  }
+  async function change(r,delta){
+    if(!allowed() || busy || owner!==profile.id) return;
+    if(!confirm(`${r.naam}: ${delta>0?'+1':'−1'} training corrigeren?`)) return;
+    busy=true; draw();
+    try{
+      const table=r.account_id?'profiles':'dsc_historical_attendance';
+      const key=r.account_id?'id':'source_row'; const id=r.account_id||r.historisch_id;
+      const {data,error}=await supabaseClient.from(table).select('manual_adjustment').eq(key,id).single();
+      if(error) throw error;
+      const old=data.manual_adjustment;
+      let q=supabaseClient.from(table).update({manual_adjustment:Number(old||0)+delta}).eq(key,id);
+      q=old==null?q.is('manual_adjustment',null):q.eq('manual_adjustment',old);
+      const result=await q.select(key).single(); if(result.error) throw result.error;
+      dscStatsGeladenVoor=null; busy=false; await load();
+    }catch(e){busy=false;draw();message('Correctie mislukt: '+e.message);}
+  }
+  async function link(r,id){
+    if(!allowed()||busy||owner!==profile.id) return;
+    const a=accounts.find(x=>x.id===id); if(!a||!confirm(`${r.naam} koppelen aan ${a.name}?`)) return;
+    busy=true;draw();
+    try{
+      const {error}=await supabaseClient.from('dsc_historical_attendance').update({linked_user_id:id}).eq('source_row',r.historisch_id).is('linked_user_id',null).select('source_row').single();
+      if(error) throw error;
+      dscStatsGeladenVoor=null;busy=false;await load();
+    }catch(e){busy=false;draw();message('Koppelen mislukt: '+e.message);}
+  }
+  fold.addEventListener('toggle',()=>{if(fold.open) load();});
+  search.addEventListener('input',()=>{if(!busy) draw();});
+  $('#dscSportRefresh').addEventListener('click',load);
+  const previous=showLogin;
+  showLogin=function(...args){rows=[];accounts=[];owner=null;box.replaceChildren();fold.open=false;return previous.apply(this,args);};
+})();
