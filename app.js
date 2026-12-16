@@ -1373,6 +1373,32 @@ const mine = lessons.filter(l => {
    RITTENKAART AANVRAGEN
 ========================= */
 
+// Eindejaarsactie 2026: Nederlandse kalenderdatum, onafhankelijk van de apparaattijdzone.
+function dscYearEndPromoActive(now = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/Amsterdam', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).formatToParts(now);
+  const part = type => parts.find(p => p.type === type).value;
+  const date = `${part('year')}-${part('month')}-${part('day')}`;
+  return date >= '2026-12-16' && date <= '2026-12-31';
+}
+
+function dscRenderYearEndPromo() {
+  const active = dscYearEndPromoActive();
+  const banner = $('#dscYearEndPromo');
+  if (banner) banner.hidden = !active;
+  const labels = {
+    dscBuy5Title: active ? '5 + 1 training GRATIS' : '5 trainingen',
+    dscBuy5Subtitle: active ? '6 trainingen · € 10,83 per training' : '€ 13 per training',
+    dscBuy12Title: active ? '12 + 1 training GRATIS' : '12 trainingen',
+    dscBuy12Subtitle: active ? '13 trainingen · € 8,08 per training' : '€ 8,75 per training'
+  };
+  for (const [id, label] of Object.entries(labels)) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = label;
+  }
+}
+
 async function requestRideCard(rides) {
   if (Number(rides) === 1) {
     window.location.href =
@@ -1396,8 +1422,9 @@ async function requestRideCard(rides) {
   const buyMsg = $('#buyMsg');
 
   if (buyMsg) {
-    buyMsg.textContent =
-      `Aanvraag voor ${rides} bootcamptrainingen tegoed is verzonden`;
+    buyMsg.textContent = dscYearEndPromoActive() && [5, 12].includes(Number(rides))
+      ? `Aanvraag voor ${rides} + 1 gratis training verzonden. Na betaling wordt het tegoed verwerkt.`
+      : `Aanvraag voor ${rides} bootcamptrainingen tegoed is verzonden`;
 
     buyMsg.classList.remove('hidden');
   }
@@ -2119,6 +2146,12 @@ async function renderAdmin() {
                       12 lessen
                     </button>
 
+                    <div style="margin:8px 0;">
+                      <small style="display:block;color:#a34f16;font-weight:700;">🎁 Eindejaarsactie 16–31 dec 2026</small>
+                      <button class="secondary" data-credit-add="${m.id}" data-amount="6" data-year-end-promo="true" type="button">5 + 1 cadeau</button>
+                      <button class="secondary" data-credit-add="${m.id}" data-amount="13" data-year-end-promo="true" type="button">12 + 1 cadeau</button>
+                    </div>
+
                     <button
                       class="danger"
                       data-delete-customer="${m.id}"
@@ -2822,10 +2855,15 @@ if (adminCustomersBox) {
       );
 
       if (amount > 0) {
-        await changeCredit(
-          addBtn.dataset.creditAdd,
-          amount
-        );
+        const promo = addBtn.dataset.yearEndPromo === 'true';
+        if (promo && !confirm(`Is de betaling voor deze actie ontvangen (16 t/m 31 december 2026) en is het tegoed nog niet bijgeschreven? Voeg ${amount} trainingen toe?`)) return;
+        if (addBtn.disabled) return;
+        addBtn.disabled = true;
+        try {
+          await changeCredit(addBtn.dataset.creditAdd, amount);
+        } finally {
+          addBtn.disabled = false;
+        }
       }
 
       return;
@@ -2857,6 +2895,8 @@ $$('.tab[data-tab]').forEach(btn => {
       p.classList.add('hidden');
     });
 
+    if (btn.dataset.tab === 'rittenkaart') dscRenderYearEndPromo();
+
     const panel = $('#' + btn.dataset.tab);
 
     if (panel) {
@@ -2870,8 +2910,16 @@ $$('.tab[data-tab]').forEach(btn => {
    RITTENKAART KNOPPEN
 ========================= */
 
+dscRenderYearEndPromo();
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') dscRenderYearEndPromo();
+});
+// Ook wanneer de app open blijft rond middernacht.
+setInterval(dscRenderYearEndPromo, 30000);
+
 $$('.buy').forEach(btn => {
   btn.onclick = async () => {
+    dscRenderYearEndPromo();
     const rides = Number(btn.dataset.rides);
 
     await requestRideCard(rides);

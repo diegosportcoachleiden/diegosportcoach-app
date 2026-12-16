@@ -510,7 +510,13 @@
           </p>
 
 
-          <div class="dsc-buy-options">
+          <div id="dscYearEndPromo" hidden style="margin:16px 0;padding:16px;border:2px solid #ff6b00;border-radius:20px;background:#fff3e6;color:#111;">
+  <strong style="display:block;color:#a34f16;font-size:1.15rem;">🎁 EINDEJAARSACTIE</strong>
+  <p style="margin:8px 0 0;">Bij aankoop van 5 of 12 trainingen krijg je <strong>1 training cadeau!</strong> Dezelfde prijs, nóg meer sporten.</p>
+  <small style="display:block;margin-top:8px;">16 t/m 31 december 2026 · Voor nieuwe en bestaande deelnemers.</small>
+</div>
+
+<div class="dsc-buy-options">
 
   <button class="secondary buy dsc-buy-option"
           data-rides="1" type="button">
@@ -524,8 +530,8 @@
   <button class="secondary buy dsc-buy-option"
           data-rides="5" type="button">
     <span class="dsc-buy-info">
-      <strong>5 trainingen</strong>
-      <small>€ 13 per training</small>
+      <strong><span id="dscBuy5Title">5 trainingen</span></strong>
+      <small id="dscBuy5Subtitle">€ 13 per training</small>
     </span>
     <strong class="dsc-buy-price">€ 65</strong>
   </button>
@@ -534,10 +540,10 @@
           data-rides="12" type="button">
     <span class="dsc-buy-info">
       <strong>
-        12 trainingen
+        <span id="dscBuy12Title">12 trainingen</span>
         <span class="dsc-deal-label">BESTE DEAL</span>
       </strong>
-      <small>€ 8,75 per training</small>
+      <small id="dscBuy12Subtitle">€ 8,75 per training</small>
     </span>
     <strong class="dsc-buy-price">€ 105</strong>
   </button>
@@ -876,7 +882,7 @@
 ></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="app.js?v=108"></script>
+<script src="app.js?v=109"></script>
 
 <script>
 (() => {
