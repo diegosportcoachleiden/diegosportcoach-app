@@ -63,6 +63,116 @@ let myBookings = [];
 let isAdmin = false;
 let myWaitlist = [];
 
+/* =========================
+   NIEUWJAARSBOOTCAMP 2027 – gratis eenmalig evenement
+========================= */
+const dscNY27Date = '2027-01-04';
+const dscNY27Time = '19:30';
+const dscNY27StartsAt = new Date('2027-01-04T19:30:00+01:00');
+let dscNY27State = null;
+let dscNY27Owner = null;
+let dscNY27Busy = false;
+let dscNY27Request = 0;
+function dscNY27IsSlot(date, time) {
+  return String(date) === dscNY27Date && String(time || '').slice(0,5) === dscNY27Time;
+}
+function dscNY27IsLesson(lesson) { return dscNY27IsSlot(lesson?.lesson_date, lesson?.lesson_time); }
+function dscNY27Upcoming() { return new Date() < dscNY27StartsAt; }
+function dscNY27Markup() {
+  return `<p class="ny27-kicker">🎉 DIEGOSPORTCOACH TRADITIE</p>
+    <h2>Nieuwjaarsbootcamp &amp; borrel 🥂</h2>
+    <span class="ny27-badge">GRATIS DEELNAME</span>
+    <p class="ny27-info"><strong>Maandag 4 januari 2027</strong></p>
+    <p class="ny27-info">📍 Station De Vink – parkeerplaats Voorschotenkant</p>
+    <div class="ny27-schedule">
+      <p class="ny27-info">💪 19:30–20:00 | Bootcamp</p>
+      <p class="ny27-info">🍾 Vanaf 20:00 | Champagne</p>
+    </div>
+    <p class="ny27-welcome">Iedereen is welkom!</p>
+    <p class="ny27-note">Onze jaarlijkse traditie. Geen trainingstegoed nodig.</p>`;
+}
+function dscNY27RenderMember() {
+  const box = $('#dscNY27Lessons');
+  if (!box) return;
+  const mine = $('#mijn');
+  mine?.querySelector('#dscNY27Mine')?.remove();
+  if (!session?.user?.id || !dscNY27Upcoming()) { box.hidden = true; box.replaceChildren(); return; }
+  const state = dscNY27Owner === session.user.id ? dscNY27State : null;
+  const renderInto = (target, mineCard = false) => {
+    target.hidden = false;
+    target.innerHTML = dscNY27Markup();
+    const info = document.createElement('p'); info.className='ny27-status';
+    info.setAttribute('role','status');
+    info.textContent = !state ? 'Inschrijven tijdelijk niet beschikbaar. Probeer het opnieuw.' : state.cancelled ? 'Deze bijeenkomst is geannuleerd.' : `${Number(state.count || 0)} aangemeld · Geen deelnemerslimiet${state.registered ? ' · Jij bent ingeschreven!' : ''}`;
+    target.appendChild(info);
+    const btn = document.createElement('button'); btn.type='button'; btn.className='ny27-action';
+    btn.textContent = !state ? 'Opnieuw laden' : state.cancelled ? 'Geannuleerd' : !state.open ? 'Inschrijving gesloten' : state.registered ? 'Afmelden' : 'Gratis inschrijven';
+    btn.disabled = dscNY27Busy || !!state && (!state.open || state.cancelled);
+    btn.onclick = () => state ? dscNY27ChangeRegistration(!state.registered) : dscNY27LoadAndRender();
+    target.appendChild(btn);
+  };
+  renderInto(box);
+  if (state?.registered && !state.cancelled && mine) {
+    const mineCard = document.createElement('div'); mineCard.id='dscNY27Mine'; mineCard.className='dsc-ny27';
+    mine.prepend(mineCard); renderInto(mineCard,true);
+  }
+}
+async function dscNY27Load() {
+  const owner = session?.user?.id;
+  const request = ++dscNY27Request;
+  if (!owner || !dscNY27Upcoming()) { dscNY27State=null; dscNY27Owner=null; return; }
+  if (owner !== dscNY27Owner) { dscNY27State=null; dscNY27Owner=owner; }
+  try {
+    const { data, error } = await supabaseClient.rpc('dsc_ny27_state');
+    if (request !== dscNY27Request || session?.user?.id !== owner) return;
+    if (error || !data || typeof data.registered !== 'boolean') { dscNY27State=null; return; }
+    dscNY27State=data;
+  } catch (error) { if (request === dscNY27Request && session?.user?.id === owner) dscNY27State=null; }
+}
+async function dscNY27LoadAndRender() { await dscNY27Load(); if(session?.user && profile) renderMine(); dscNY27RenderMember(); }
+async function dscNY27ChangeRegistration(register) {
+  if (dscNY27Busy || !session?.user || dscNY27Owner !== session.user.id || !dscNY27State?.open || !dscNY27Upcoming()) return;
+  if (!register && !confirm('Wil je je afmelden voor de Nieuwjaarsbootcamp & borrel?')) return;
+  const owner = session.user.id;
+  dscNY27Busy=true; dscNY27Request++; dscNY27RenderMember();
+  try {
+    const {data,error} = await supabaseClient.rpc('dsc_ny27_set_registration',{p_registered:register});
+    if (session?.user?.id !== owner) return;
+    if (error) throw error;
+    dscNY27Request++; dscNY27State=data;
+    toast(register ? '🎉 Je bent gratis ingeschreven! Tot 4 januari!' : 'Je bent afgemeld. Je trainingstegoed blijft gelijk.');
+  } catch(error) {
+    if(session?.user?.id===owner){toast('Aanmelding aanpassen mislukt: '+(error.message||'Probeer opnieuw')); await dscNY27Load();}
+  } finally { dscNY27Busy=false; if(session?.user && profile) renderMine(); dscNY27RenderMember(); }
+}
+async function dscNY27RenderAdmin() {
+  const box=$('#dscNY27Admin'); const owner=session?.user?.id;
+  if (!box) return;
+  if (!isAdmin || !owner) { box.hidden=true; box.replaceChildren(); return; }
+  box.hidden=false; box.innerHTML=dscNY27Markup();
+  const status=document.createElement('p'); status.className='ny27-status'; status.textContent='Aanmeldingen laden…'; box.appendChild(status);
+  let response;
+  try { response=await supabaseClient.rpc('dsc_ny27_admin'); } catch(error){response={error};}
+  if (!isAdmin || session?.user?.id!==owner || !box.contains(status)) return;
+  if (response.error || !response.data) { status.textContent='Gratis inschrijvingen nog niet beschikbaar. Voer de SQL-update uit.'; return; }
+  const data=response.data;
+  status.textContent=(data.cancelled?'GEANNULEERD · ':'')+`${Number(data.count||0)} deelnemers · Geen limiet · Geen reservelijst`;
+  const title=document.createElement('strong'); title.textContent='Aangemeld:'; box.appendChild(title);
+  if (data.names?.length) {
+    const list=document.createElement('ol');list.className='ny27-names';
+    for (const name of data.names) { const li=document.createElement('li');li.textContent=String(name);list.appendChild(li); }
+    box.appendChild(list);
+  } else {const p=document.createElement('p');p.className='ny27-info';p.textContent='Nog niemand aangemeld.';box.appendChild(p);}
+  const refresh=document.createElement('button');refresh.className='ny27-action';refresh.type='button';refresh.textContent='Aanmeldingen vernieuwen';refresh.onclick=dscNY27RenderAdmin;box.appendChild(refresh);
+  if(data.open && !data.cancelled && dscNY27Upcoming()){
+    const cancel=document.createElement('button');cancel.className='ny27-action';cancel.type='button';cancel.textContent='Evenement annuleren';
+    cancel.onclick=async()=>{if(!isAdmin || session?.user?.id!==owner || !confirm('Nieuwjaarsbootcamp annuleren? Er wordt geen trainingstegoed teruggegeven, want de deelname is gratis.'))return;
+      cancel.disabled=true;try{const {error}=await supabaseClient.rpc('dsc_ny27_admin_cancel');if(error)throw error;toast('Nieuwjaarsbootcamp geannuleerd');await dscNY27LoadAndRender();await dscNY27RenderAdmin();}catch(e){toast(e.message||'Annuleren mislukt');}finally{cancel.disabled=false;}};
+    box.appendChild(cancel);
+  }
+}
+
+
 
 /* =========================
    PROFIEL
@@ -152,7 +262,7 @@ async function loadData() {
     console.error(lessonResult.error);
     lessons = [];
   } else {
-    lessons = lessonResult.data || [];
+    lessons = (lessonResult.data || []).filter(l => !dscNY27IsLesson(l));
   }
 
   if (bookingResult.error) {
@@ -175,6 +285,8 @@ async function loadData() {
   } else {
     trialLessons = trialLessonResult.data || [];
   }
+
+  await dscNY27Load();
 
   const announcementBox = $('#announcementBox');
 
@@ -215,6 +327,10 @@ async function loadData() {
 ========================= */
 
 function showLogin() {
+  dscNY27State=null; dscNY27Owner=null; dscNY27Request++;
+  $('#dscNY27Lessons')?.replaceChildren();
+  $('#dscNY27Admin')?.replaceChildren();
+  $('#dscNY27Mine')?.remove();
   if (isPasswordRecovery) {
     showPasswordRecovery();
     return;
@@ -643,6 +759,7 @@ laadSportprestaties();
 
   renderLessons();
   renderMine();
+  dscNY27RenderMember();
 }
 
 
@@ -1314,7 +1431,7 @@ const mine = lessons.filter(l => {
               </div>
 
               <p>
-                Je bent nog niet ingeschreven voor een training.
+                ${dscNY27Upcoming() && dscNY27Owner === session?.user?.id && dscNY27State?.registered && !dscNY27State.cancelled ? "Je hebt verder geen reguliere trainingen gepland." : "Je bent nog niet ingeschreven voor een training."}
               </p>
 
               <button
@@ -1458,6 +1575,8 @@ async function addLesson() {
   const location = $('#lessonLocation')?.value.trim();
   const max_participants = Number($('#lessonMax')?.value);
 
+  if(dscNY27IsSlot(lesson_date, lesson_time)){toast('Deze training is de gratis Nieuwjaarsbootcamp.');return;}
+
   if (
     !lesson_date ||
     !lesson_time ||
@@ -1497,6 +1616,7 @@ async function addTrialLesson() {
   const name = $('#trialName')?.value.trim();
   const date = $('#trialDate')?.value;
   const time = $('#trialTime')?.value;
+  if(dscNY27IsSlot(date,time)){toast('Laat de deelnemer zich gratis aanmelden voor de Nieuwjaarsbootcamp.');return;}
 
   if (!name || !date || !time) {
     toast('Vul naam, datum en tijd in');
@@ -1624,6 +1744,8 @@ async function addWeekLessons() {
       checkbox.dataset.location ||
       $('#weekLocation')?.value?.trim() ||
       'Station De Vink';
+
+    if(dscNY27IsSlot(lessonDate,lessonTime)) continue;
 
     // Alleen dezelfde DATUM + TIJD geldt als dezelfde training
     const exists = lessons.some(lesson =>
@@ -1964,6 +2086,8 @@ async function cancelLesson(id) {
 
 
 async function renderAdmin() {
+  await dscNY27RenderAdmin();
+
   const trialBox = $('#trialLessons');
 
   if (trialBox) {
@@ -2896,6 +3020,7 @@ $$('.tab[data-tab]').forEach(btn => {
     });
 
     if (btn.dataset.tab === 'rittenkaart') dscRenderYearEndPromo();
+    if (['lessen','mijn'].includes(btn.dataset.tab)) dscNY27LoadAndRender();
 
     const panel = $('#' + btn.dataset.tab);
 
@@ -4818,3 +4943,11 @@ document.addEventListener('click', async event => {
   const previous=showLogin;
   showLogin=function(...args){rows=[];accounts=[];owner=null;box.replaceChildren();fold.open=false;return previous.apply(this,args);};
 })();
+
+// Herlaad de gratis bijeenkomst bij terugkeer naar de app.
+document.addEventListener('visibilitychange', () => {
+  if(document.visibilityState === 'visible' && session?.user?.id){
+    dscNY27LoadAndRender();
+    if(isAdmin && !$('#adminView')?.classList.contains('hidden')) dscNY27RenderAdmin();
+  }
+});

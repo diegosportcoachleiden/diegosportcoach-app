@@ -19,6 +19,24 @@
 #dscNewAnnouncement .dsc-new-label { animation:dscNoticePulse 1.8s ease-in-out 3; }
 @keyframes dscNoticePulse { 50% { opacity:.55; } }
 @media (prefers-reduced-motion:reduce) { #dscNewAnnouncement .dsc-new-label { animation:none; } }
+
+/* Speciale nieuwjaarsbootcampkaart */
+.dsc-ny27[hidden]{display:none!important}
+.dsc-ny27{font-family:inherit;box-sizing:border-box;margin:0 0 16px;padding:20px;overflow:hidden;border-radius:20px;background:linear-gradient(145deg,#8b350b 0%,#a45117 100%);color:#fff!important;box-shadow:0 4px 14px #48210022;text-align:left;line-height:1.45}
+.dsc-ny27 *{box-sizing:border-box}
+.dsc-ny27 h2,.dsc-ny27 h3,.dsc-ny27 p,.dsc-ny27 strong,.dsc-ny27 small,.dsc-ny27 li{color:#fff!important}
+.dsc-ny27 h2{font-size:clamp(23px,6vw,30px)!important;line-height:1.14;margin:10px 0 12px!important;font-weight:850;letter-spacing:-.3px;overflow-wrap:anywhere}
+.dsc-ny27 .ny27-kicker{font-size:11px;letter-spacing:1.1px;font-weight:800;color:#ffe0a2!important;margin:0}
+.dsc-ny27 .ny27-badge{display:inline-block;background:#e4fae8;color:#17572a;border-radius:8px;font-size:12px;letter-spacing:.5px;font-weight:850;padding:6px 10px;margin-bottom:12px}
+.dsc-ny27 .ny27-info{font-size:15px;margin:6px 0!important;line-height:1.45}
+.dsc-ny27 .ny27-schedule{border-top:1px solid #ffffff50;border-bottom:1px solid #ffffff50;margin:14px 0;padding:10px 0}
+.dsc-ny27 .ny27-welcome{font-weight:850;font-size:20px;margin:13px 0 3px!important}
+.dsc-ny27 .ny27-note{font-size:14px;margin:4px 0 12px!important;color:#fff4df!important}
+.dsc-ny27 .ny27-action{display:block;width:100%;margin:12px 0 0!important;border:0!important;border-radius:13px;background:#fff!important;color:#81360f!important;padding:14px 12px!important;font:inherit;font-weight:800!important;text-align:center;cursor:pointer;min-height:44px}
+.dsc-ny27 .ny27-action:disabled{opacity:.7;cursor:default}
+.dsc-ny27 .ny27-names{margin:8px 0;padding-left:22px;font-size:15px}
+.dsc-ny27 .ny27-names li{padding:3px 0;overflow-wrap:anywhere}
+.dsc-ny27 .ny27-status{min-height:20px;font-size:13px;margin:8px 0 0!important;color:#fff4df!important}
 </style>
 </head>
 
@@ -384,6 +402,7 @@
       
     <section id="lessen" class="panel">
 
+  <div id="dscNY27Lessons" class="dsc-ny27" hidden></div>
   <div id="lessenContent"></div>
 
   <!-- HOE WERKT DE APP? -->
@@ -394,10 +413,10 @@
 
       <div class="help-content">
 
-        <p>• Aanmelden kost 1 trainingstegoed.</p>
+        <p>• Aanmelden kost normaal 1 trainingstegoed. De gratis Nieuwjaarsbootcamp op 4 januari is een uitzondering.</p>
 
         <p>
-          • Maximaal 16 deelnemers per training.
+          • Normaal maximaal 16 deelnemers per training. Voor de Nieuwjaarsbootcamp geldt geen maximum.
           Vol = reserveplek.
         </p>
 
@@ -826,6 +845,7 @@
           Komende trainingen
         </h2>
 
+        <div id="dscNY27Admin" class="dsc-ny27" hidden></div>
         <div id="adminLessons"></div>
 
       </section>
@@ -882,7 +902,7 @@
 ></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="app.js?v=109"></script>
+<script src="app.js?v=110"></script>
 
 <script>
 (() => {
