@@ -946,6 +946,15 @@ if (!displayLessons.length) {
                             : `Nog ${availablePlaces} plekken`
                         }
                       </span>
+                      ${[
+                        '2026-12-25 09:00',
+                        '2026-12-26 09:00',
+                        '2026-12-27 10:00'
+                      ].includes(`${l.lesson_date} ${String(l.lesson_time).slice(0, 5)}`) ? `
+                        <div style="font-size:13px;font-weight:700;color:#a34f16;line-height:1.4;margin-top:8px;">
+                          Minimaal 6 deelnemers, anders gaat de les niet door.
+                        </div>
+                      ` : ''}
                     `
                     : ''
                 }
