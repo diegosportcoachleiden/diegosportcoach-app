@@ -15,9 +15,36 @@ function showPasswordRecovery() {
   $('#resetPasswordView')?.classList.remove('hidden');
 }
 
+// Stabiliteitsupdate: begrens uitsluitend inlog- en leesverzoeken.
+// Mutaties voor trainingen, tegoeden, klanten en inschrijvingen blijven ongewijzigd.
+async function dscTimedFetch(input, init = {}) {
+  const method = String(init.method || (input instanceof Request ? input.method : 'GET')).toUpperCase();
+  const url = new URL(input instanceof Request ? input.url : String(input), SUPABASE_URL);
+  const timed = method === 'GET' || method === 'HEAD' ||
+    (method === 'POST' && (
+      url.pathname.endsWith('/auth/v1/token') ||
+      /\/rest\/v1\/rpc\/(get_lessons_with_counts|dsc_ny27_state|dsc_my_training_totals)$/.test(url.pathname)
+    ));
+  if (!timed) return fetch(input, init);
+
+  const controller = new AbortController();
+  const upstream = init.signal || (input instanceof Request ? input.signal : null);
+  const abort = () => controller.abort();
+  if (upstream?.aborted) abort();
+  else upstream?.addEventListener('abort', abort, { once: true });
+  const timer = setTimeout(abort, 20000);
+  try {
+    return await fetch(input, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+    upstream?.removeEventListener('abort', abort);
+  }
+}
+
 const supabaseClient = window.supabase.createClient(
   SUPABASE_URL,
-  SUPABASE_KEY
+  SUPABASE_KEY,
+  { global: { fetch: dscTimedFetch } }
 );
 
 const $ = s => document.querySelector(s);
@@ -179,16 +206,19 @@ async function dscNY27RenderAdmin() {
 ========================= */
 
 async function loadProfile() {
+  const owner = session?.user?.id;
+  if (!owner) return false;
   const { data, error } = await supabaseClient
     .from('profiles')
     .select('id,name,email,rides,is_admin,credit_expires_at')
-    .eq('id', session.user.id)
+    .eq('id', owner)
     .single();
 
-  if (error) {
+  if (session?.user?.id !== owner || isPasswordRecovery) return false;
+  if (error || !data) {
     console.error(error);
     toast('Profiel kon niet worden geladen');
-    return;
+    return false;
   }
 
   profile = data;
@@ -202,8 +232,9 @@ async function loadProfile() {
     const { error: expireError } = await supabaseClient
       .from('profiles')
       .update({ rides: 0 })
-      .eq('id', session.user.id);
+      .eq('id', owner);
 
+    if (session?.user?.id !== owner || isPasswordRecovery) return false;
     if (expireError) {
       console.error(
         'Verlopen tegoed op 0 zetten mislukt:',
@@ -213,6 +244,7 @@ async function loadProfile() {
       profile.rides = 0;
     }
   }
+  return true;
 }
 
 
@@ -220,7 +252,9 @@ async function loadProfile() {
    LESSEN + INSCHRIJVINGEN
 ========================= */
 
-async function loadData() {
+async function loadData(options = {}) {
+  const owner = session?.user?.id;
+  if (!owner) return;
   const today = new Date().toISOString().slice(0, 10);
 
   const [
@@ -242,7 +276,7 @@ async function loadData() {
       .select('lesson_id')
       .eq('user_id', session.user.id),
 
-    supabaseClient
+    options.deferOptional ? Promise.resolve({ data: [], error: null }) : supabaseClient
       .from('announcements')
       .select('title,message,starts_at,ends_at,active,created_at')
       .eq('active', true)
@@ -257,6 +291,11 @@ async function loadData() {
       .gte('trial_date', today)
       .order('trial_date', { ascending: true })
   ]);
+
+  if (session?.user?.id !== owner || isPasswordRecovery) return;
+  if (options.strict && [lessonResult, bookingResult, waitlistResult, trialLessonResult].some(r => r.error)) {
+    throw new Error('Trainingen of inschrijvingen konden niet worden geladen.');
+  }
 
   if (lessonResult.error) {
     console.error(lessonResult.error);
@@ -286,7 +325,16 @@ async function loadData() {
     trialLessons = trialLessonResult.data || [];
   }
 
-  await dscNY27Load();
+  if (options.deferOptional) {
+    dscNY27Load().then(() => {
+      if (session?.user?.id === owner && profile?.id === owner && !isPasswordRecovery) {
+        dscNY27RenderMember();
+      }
+    }).catch(error => console.error('Nieuwjaarsbootcamp laden:', error));
+  } else {
+    await dscNY27Load();
+  }
+  if (session?.user?.id !== owner || isPasswordRecovery) return;
 
   const announcementBox = $('#announcementBox');
 
@@ -345,7 +393,8 @@ function showLogin() {
 
 
 function showHomeScreenTip() {
-  const tipAlreadySeen = localStorage.getItem('homeScreenTipSeen');
+  let tipAlreadySeen = false;
+  try { tipAlreadySeen = localStorage.getItem('homeScreenTipSeen'); } catch (_) {}
 
   if (tipAlreadySeen) return;
 
@@ -365,7 +414,7 @@ Lukt het niet? Vraag Diego voor of na de training even om hulp. \u{1f44d}`;
 
     alert(message);
 
-    localStorage.setItem('homeScreenTipSeen', 'yes');
+    try { localStorage.setItem('homeScreenTipSeen', 'yes'); } catch (_) {}
   }, 500);
 }
 
@@ -395,48 +444,108 @@ function showApp() {
 }
 
 
-async function refreshSession() {
-  const { data, error } = await supabaseClient.auth.getSession();
-
-  if (error) {
-    toast('Sessie ophalen mislukt: ' + error.message);
-    return;
+// Eén initialisatie per gebruiker. De inlogrespons bevat de sessie al.
+let dscRefreshTask = null;
+let dscRefreshOwner = null;
+let dscSignInBusy = false;
+let dscAuthGeneration = 0;
+function dscAuthMessage(message, isError = false, reload = false) {
+  const el = $('#authMsg');
+  if (!el) return;
+  el.setAttribute('role', 'status');
+  el.setAttribute('aria-live', 'polite');
+  el.textContent = message;
+  el.classList.toggle('hidden', !message);
+  el.style.color = isError ? '#a32424' : '';
+  if (reload) {
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.className = 'secondary';
+    retry.style.cssText = 'display:block;margin:10px auto 0';
+    retry.textContent = 'App opnieuw laden';
+    retry.onclick = () => window.location.reload();
+    el.appendChild(retry);
   }
+}
+function dscClearUserData() {
+  profile = null;
+  isAdmin = false;
+  lessons = [];
+  trialLessons = [];
+  myBookings = [];
+  myWaitlist = [];
+  dscNY27State = null;
+  dscNY27Owner = null;
+  dscNY27Request++;
+}
 
-  session = data.session;
-
+async function refreshSession(knownSession) {
   if (isPasswordRecovery) {
     showPasswordRecovery();
-    return;
+    return false;
   }
-
-  if (!session) {
+  const generation = dscAuthGeneration;
+  let candidate = knownSession;
+  if (candidate === undefined) {
+    if (dscRefreshTask) return dscRefreshTask;
+    try {
+      const { data, error } = await supabaseClient.auth.getSession();
+      if (error) throw error;
+      if (generation !== dscAuthGeneration || dscSignInBusy) return false;
+      candidate = session || data.session;
+    } catch (error) {
+      if (generation === dscAuthGeneration && !dscSignInBusy) {
+        dscAuthMessage('Sessie ophalen mislukt. Probeer opnieuw in te loggen.', true);
+      }
+      console.error('Sessie ophalen:', error);
+      return false;
+    }
+  }
+  if (isPasswordRecovery) { showPasswordRecovery(); return false; }
+  if (!candidate?.user?.id) {
+    if (session) return false;
+    dscClearUserData();
     showLogin();
-    return;
+    return false;
   }
 
-  await loadProfile();
-
-  if (isPasswordRecovery) {
-    showPasswordRecovery();
-    return;
+  const owner = candidate.user.id;
+  if (dscRefreshTask && dscRefreshOwner === owner) return dscRefreshTask;
+  session = candidate;
+  dscRefreshOwner = owner;
+  const task = (async () => {
+    try {
+      if (profile?.id !== owner) dscClearUserData();
+      dscAuthMessage('Ingelogd. Je profiel wordt opgehaald…');
+      const profileLoaded = await loadProfile();
+      if (session?.user?.id !== owner || isPasswordRecovery) return false;
+      if (!profileLoaded) throw new Error('Je profiel kon niet worden geladen.');
+      dscAuthMessage('Je trainingen worden opgehaald…');
+      await loadData({ strict: true, deferOptional: true });
+      if (session?.user?.id !== owner || isPasswordRecovery) return false;
+      showApp();
+      dscAuthMessage('');
+      updateWeather();
+      return true;
+    } catch (error) {
+      console.error('App laden:', error);
+      if (session?.user?.id === owner && !isPasswordRecovery) {
+        dscAuthMessage('Inloggen gelukt, maar de app kon niet worden geladen. ' +
+          (error.message || 'Probeer het opnieuw.'), true, true);
+        toast('App laden mislukt. Probeer opnieuw.');
+      }
+      return false;
+    }
+  })();
+  dscRefreshTask = task;
+  try {
+    return await task;
+  } finally {
+    if (dscRefreshTask === task) {
+      dscRefreshTask = null;
+      dscRefreshOwner = null;
+    }
   }
-
-  // Uitloggen kan plaatsvinden terwijl het profiel wordt geladen.
-  if (!session) {
-    showLogin();
-    return;
-  }
-
-  await loadData();
-
-  if (!session && !isPasswordRecovery) {
-    showLogin();
-    return;
-  }
-
-  showApp();
-  updateWeather();
 }
 setInterval(updateWeather, 15 * 60 * 1000);
 async function updateWeather() {
@@ -533,32 +642,44 @@ async function signUp() {
 ========================= */
 
 async function signIn() {
+  if (dscSignInBusy) return;
   const email = $('#emailInput')?.value.trim().toLowerCase();
   const password = $('#passwordInput')?.value || '';
-
+  const button = $('#loginBtn');
   if (!email || !password) {
+    dscAuthMessage('Vul e-mail en wachtwoord in.', true);
     toast('Vul e-mail en wachtwoord in');
     return;
   }
 
-  const { error } = await supabaseClient.auth.signInWithPassword({
-    email,
-    password
-  });
+  dscSignInBusy = true;
+  dscAuthGeneration++;
+  if (button) { button.disabled = true; button.textContent = 'Bezig met inloggen…'; }
+  dscAuthMessage('Verbinding maken…');
+  const slowTimer = setTimeout(() => {
+    if (dscSignInBusy) dscAuthMessage('Dit duurt langer dan normaal. De verbinding wordt nog gecontroleerd.');
+  }, 12000);
+  const recoveryTimer = setTimeout(() => {
+    if (dscSignInBusy) dscAuthMessage('De verbinding reageert niet. Je kunt de app opnieuw laden.', true, true);
+  }, 35000);
 
-  if (error) {
-    toast('Inloggen mislukt: ' + error.message);
-    return;
+  try {
+    const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
+    if (error) throw error;
+    if (!data?.session) throw new Error('Er is geen actieve sessie ontvangen.');
+    // Gebruik direct de bevestigde sessie, zonder extra getSession-aanroep.
+    await refreshSession(data.session);
+  } catch (error) {
+    console.error('Inloggen mislukt:', error);
+    const message = error?.message || 'Onbekende verbindingsfout.';
+    dscAuthMessage('Inloggen mislukt: ' + message, true);
+    toast('Inloggen mislukt: ' + message);
+  } finally {
+    clearTimeout(slowTimer);
+    clearTimeout(recoveryTimer);
+    dscSignInBusy = false;
+    if (button) { button.disabled = false; button.textContent = 'Inloggen'; }
   }
-
-  const authMsg = $('#authMsg');
-
-if (authMsg) {
-  authMsg.textContent = '';
-  authMsg.classList.add('hidden');
-}
-  
-  await refreshSession();
 }
 
 
@@ -3090,16 +3211,21 @@ supabaseClient.auth.onAuthStateChange((event, newSession) => {
   }
 
   if (!newSession) {
-    profile = null;
-    isAdmin = false;
+    dscAuthGeneration++;
+    dscClearUserData();
     showLogin();
     return;
   }
 
-  // Supabase-aanroepen buiten de auth-callback uitvoeren.
+  // Handmatige login initialiseert zelf. Auth-callbacks nooit dubbel bijladen.
+  // Geen asynchrone Supabase-aanroep binnen de auth-callback.
+  if (dscSignInBusy) return;
+  if (profile?.id === newSession.user.id && $('#loginView')?.classList.contains('hidden')) return;
   setTimeout(() => {
-    refreshSession().catch(error => {
+    if (session?.user?.id !== newSession.user.id || isPasswordRecovery) return;
+    refreshSession(newSession).catch(error => {
       console.error('Sessie vernieuwen mislukt:', error);
+      dscAuthMessage('App laden mislukt. Probeer opnieuw.', true, true);
       toast('App laden mislukt. Probeer opnieuw.');
     });
   }, 0);
@@ -3130,67 +3256,45 @@ function urlBase64ToUint8Array(base64String) {
 }
 
 
+let dscRegistrationTask = null;
+let dscSWReloadBound = false;
 async function registerServiceWorker() {
-  if (!('serviceWorker' in navigator)) {
-    return null;
-  }
+  if (!('serviceWorker' in navigator)) return null;
+  if (dscRegistrationTask) return dscRegistrationTask;
 
-  try {
+  if (!dscSWReloadBound) {
+    dscSWReloadBound = true;
     let reloading = false;
-
-    navigator.serviceWorker.addEventListener(
-      'controllerchange',
-      () => {
-        if (reloading) return;
-
-        reloading = true;
-        if (!isPasswordRecovery) {
-          window.location.reload();
-        }
-      }
-    );
-
-    const registration =
-      await navigator.serviceWorker.register(
-        './sw.js',
-        {
-          updateViaCache: 'none'
-        }
-      );
-
-    // Bij iedere start direct controleren
-    // of er een nieuwe service worker is.
-    await registration.update();
-
-    // Ook opnieuw controleren wanneer
-    // de app weer naar de voorgrond komt.
-    document.addEventListener(
-      'visibilitychange',
-      () => {
-        if (
-          document.visibilityState ===
-          'visible'
-        ) {
-          registration.update().catch(error => {
-            console.error(
-              'Service worker update mislukt:',
-              error
-            );
-          });
-        }
-      }
-    );
-
-    return registration;
-
-  } catch (error) {
-    console.error(
-      'Service worker registreren mislukt:',
-      error
-    );
-
-    return null;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      // Een nieuwe worker mag nooit een actieve login, wachtwoordreset,
+      // traininginschrijving of beheeractie onderbreken. De volgende start
+      // gebruikt gewoon de nieuwe versie.
+      if (reloading || isPasswordRecovery || dscSignInBusy || session?.user) return;
+      reloading = true;
+      window.location.reload();
+    });
   }
+
+  dscRegistrationTask = (async () => {
+    try {
+      const registration = await navigator.serviceWorker.register('./sw.js', {
+        updateViaCache: 'none'
+      });
+      const update = () => registration.update().catch(error =>
+        console.error('Service worker update mislukt:', error));
+      // Beschikbare updates ophalen zonder de inlogprocedure te vertragen.
+      update();
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') update();
+      });
+      return registration;
+    } catch (error) {
+      console.error('Service worker registreren mislukt:', error);
+      dscRegistrationTask = null;
+      return null;
+    }
+  })();
+  return dscRegistrationTask;
 }
 
 
@@ -3331,22 +3435,21 @@ if (enableNotificationsBtn) {
 ========================= */
 
 async function startApp() {
-  if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.addEventListener(
-      'controllerchange',
-      () => {
-        if (!isPasswordRecovery) {
-          window.location.reload();
-        }
-      }
-    );
+  registerServiceWorker().catch(error => console.error('Service worker:', error));
+  const slow = setTimeout(() => {
+    if (!dscSignInBusy && !isPasswordRecovery && !profile && session?.user) {
+      dscAuthMessage('De app wordt nog geladen. Je kunt opnieuw laden als dit blijft duren.', true, true);
+    }
+  }, 35000);
+  try {
+    await refreshSession();
+  } catch (error) {
+    console.error('App starten:', error);
+    if (!isPasswordRecovery) dscAuthMessage('App laden mislukt. Probeer opnieuw.', true, true);
+  } finally {
+    clearTimeout(slow);
   }
-
-  await registerServiceWorker();
-  await refreshSession();
 }
-
-startApp();
 
 /* ========================================================
    DIEGOSPORTCOACH - AANWEZIGHEID IN BEHEER
@@ -4308,7 +4411,11 @@ document.addEventListener('click', async event => {
         args
       );
 
-    await toonAlleMededelingen();
+    if (args[0]?.deferOptional) {
+      toonAlleMededelingen().catch(error => console.error('Mededelingen laden:', error));
+    } else {
+      await toonAlleMededelingen();
+    }
 
     return resultaat;
   };
@@ -4960,3 +5067,7 @@ document.addEventListener('visibilitychange', () => {
     if(isAdmin && !$('#adminView')?.classList.contains('hidden')) dscNY27RenderAdmin();
   }
 });
+
+// Alle bestaande knoppen en uitbreidingen zijn nu gekoppeld.
+window.__DSC_APP_READY__ = true;
+startApp();

@@ -901,8 +901,86 @@
   class="toast hidden"
 ></div>
 
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="app.js?v=112"></script>
+<!-- Technische opstartbeveiliging: scripts worden uitsluitend vanaf de eigen app geladen. -->
+<noscript><p role="status" style="text-align:center;padding:12px">JavaScript is nodig om DiegoSportCoach te gebruiken. Schakel dit in en laad de app opnieuw.</p></noscript>
+<script id="dscBootLoader" data-sdk="supabase-2.121.0.js" data-app="app.js?v=114">
+(() => {
+  const config = document.currentScript.dataset;
+  const login = document.getElementById('loginView');
+  const controls = ['loginBtn', 'signUpBtn', 'forgotPasswordBtn', 'togglePassword', 'saveNewPasswordBtn', 'accountHelpBtn']
+    .map(id => document.getElementById(id)).filter(Boolean);
+  const oldDisabled = new Map(controls.map(el => [el, el.disabled]));
+  controls.forEach(el => { el.disabled = true; });
+
+  const message = document.createElement('p');
+  message.id = 'dscStartupStatus';
+  message.setAttribute('role', 'status');
+  message.setAttribute('aria-live', 'polite');
+  message.hidden = true;
+  message.style.cssText = 'text-align:center;margin:10px 0;line-height:1.4';
+  const intro = document.getElementById('authIntro');
+  if (intro) intro.after(message); else login?.prepend(message);
+
+  const status = text => {
+    message.textContent = text;
+    message.hidden = false;
+  };
+  const slow = setTimeout(() => status('App laden…'), 500);
+  function script(src) {
+    return new Promise((resolve, reject) => {
+      const element = document.createElement('script');
+      const url = new URL(src, location.href);
+      if (url.origin !== location.origin) {
+        reject(new Error('Ongeldige appbestandslocatie')); return;
+      }
+      element.src = url.href;
+      element.async = false;
+      let settled = false;
+      const timer = setTimeout(() => finish(new Error('Appbestand reageert niet')), 15000);
+      function finish(error) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        element.onload = null;
+        element.onerror = null;
+        if (error) {
+          element.remove();
+          reject(error);
+        } else resolve();
+      }
+      element.onload = () => finish();
+      element.onerror = () => finish(new Error('Appbestand kon niet worden geladen'));
+      document.head.appendChild(element);
+    });
+  }
+
+  (async () => {
+    try {
+      await script(config.sdk);
+      if (typeof window.supabase?.createClient !== 'function') {
+        throw new Error('Supabase-bibliotheek ontbreekt');
+      }
+      await script(config.app);
+      if (window.__DSC_APP_READY__ !== true) throw new Error('App kon niet starten');
+      clearTimeout(slow);
+      oldDisabled.forEach((value, el) => { el.disabled = value; });
+      message.remove();
+    } catch (error) {
+      clearTimeout(slow);
+      console.error('DiegoSportCoach opstarten:', error);
+      status('De appbestanden konden niet worden geladen. Controleer je verbinding en probeer opnieuw.');
+      message.style.color = '#a32424';
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'secondary';
+      retry.style.cssText = 'display:block;margin:10px auto 0';
+      retry.textContent = 'App opnieuw laden';
+      retry.onclick = () => location.reload();
+      message.appendChild(retry);
+    }
+  })();
+})();
+</script>
 
 <script>
 (() => {
