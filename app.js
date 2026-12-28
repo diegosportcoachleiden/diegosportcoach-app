@@ -449,6 +449,8 @@ let dscRefreshTask = null;
 let dscRefreshOwner = null;
 let dscSignInBusy = false;
 let dscAuthGeneration = 0;
+let dscLoyaltyMembers = {};
+let dscLoyaltyRequestGeneration = 0;
 function dscAuthMessage(message, isError = false, reload = false) {
   const el = $('#authMsg');
   if (!el) return;
@@ -477,6 +479,10 @@ function dscClearUserData() {
   dscNY27State = null;
   dscNY27Owner = null;
   dscNY27Request++;
+  dscLoyaltyRequestGeneration++;
+  dscLoyaltyMembers = {};
+  const loyaltyBox = $('#dscLoyaltyRequests');
+  if (loyaltyBox) loyaltyBox.textContent = '';
 }
 
 async function refreshSession(knownSession) {
@@ -1646,35 +1652,46 @@ function dscRenderYearEndPromo() {
   }
 }
 
+function dscLoyaltyPrice(rides) {
+  return Number(rides) === 25 ? 210 : Number(rides) === 50 ? 400 : null;
+}
+
 async function requestRideCard(rides) {
+  const owner = session?.user?.id;
+  if (!owner || ![1, 5, 12, 25, 50].includes(Number(rides))) return false;
   if (Number(rides) === 1) {
     window.location.href =
       'https://betaalverzoek.rabobank.nl/betaalverzoek/?id=pxnbV_fjTNi3UrUkhqZ0Yg';
 
-    return;
+    return true;
   }
 
   const { error } = await supabaseClient
     .from('ride_requests')
     .insert({
-      user_id: session.user.id,
+      user_id: owner,
       rides: Number(rides)
     });
 
+  if (session?.user?.id !== owner) return false;
   if (error) {
-    toast(error.message);
-    return;
+    toast('Aanvraag niet verzonden: ' + error.message);
+    return false;
   }
 
   const buyMsg = $('#buyMsg');
-
-  if (buyMsg) {
-    buyMsg.textContent = dscYearEndPromoActive() && [5, 12].includes(Number(rides))
+  const message = dscLoyaltyPrice(rides) !== null
+    ? `Aanvraag voor ${rides} trainingen (€ ${dscLoyaltyPrice(rides)}) verzonden. Je wordt doorgestuurd naar het betaalverzoek. Na betaling wordt je tegoed verwerkt en is het 18 maanden geldig.`
+    : dscYearEndPromoActive() && [5, 12].includes(Number(rides))
       ? `Aanvraag voor ${rides} + 1 gratis training verzonden. Na betaling wordt het tegoed verwerkt.`
       : `Aanvraag voor ${rides} bootcamptrainingen tegoed is verzonden`;
 
+  if (buyMsg) {
+    buyMsg.textContent = message;
     buyMsg.classList.remove('hidden');
   }
+  if (dscLoyaltyPrice(rides) !== null) toast('Aanvraag loyaliteitstegoed verzonden!');
+  return true;
 }
 
 
@@ -2215,6 +2232,36 @@ async function cancelLesson(id) {
 ========================= */
 
 
+async function dscLoadLoyaltyRequests() {
+  const box = $('#dscLoyaltyRequests');
+  const owner = session?.user?.id;
+  if (!box || !isAdmin || !owner) return;
+  const generation = ++dscLoyaltyRequestGeneration;
+  box.textContent = 'Aanvragen laden…';
+  try {
+    // De bestaande aanvraagregistratie; toon alleen relevante velden aan de beheerder.
+    const { data, error } = await supabaseClient.from('ride_requests')
+      .select('*').in('rides', [25, 50]).limit(200);
+    if (!isAdmin || session?.user?.id !== owner || generation !== dscLoyaltyRequestGeneration) return;
+    if (error) throw error;
+    const rows = [...(data || [])].filter(r => dscLoyaltyPrice(r.rides) !== null).sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+    if (!rows.length) { box.textContent = 'Nog geen aanvragen voor 25 of 50 trainingen.'; return; }
+    box.innerHTML = rows.map(r => {
+      const member = dscLoyaltyMembers[String(r.user_id)];
+      const date = r.created_at ? new Date(r.created_at) : null;
+      const when = date && !Number.isNaN(date.getTime()) ? date.toLocaleString('nl-NL') : '';
+      const details = [member?.email, when, r.status != null ? String(r.status) : null].filter(Boolean).map(esc).join(' · ');
+      return `<div class="lesson" style="margin-top:10px;"><div><strong>${esc(member?.name || 'Onbekende deelnemer')}</strong><div class="meta">${Number(r.rides)} trainingen · € ${dscLoyaltyPrice(r.rides)}</div>${details ? `<div class="meta">${details}</div>` : ''}</div></div>`;
+    }).join('');
+    if (rows.length === 200) box.insertAdjacentHTML('beforeend', '<p class="muted">Maximaal 200 aanvragen worden getoond.</p>');
+  } catch (error) {
+    if (session?.user?.id === owner && generation === dscLoyaltyRequestGeneration) {
+      console.error('Loyaliteitsaanvragen ophalen:', error);
+      box.textContent = 'Aanvragen konden niet worden geladen. Probeer opnieuw.';
+    }
+  }
+}
+
 async function renderAdmin() {
   await dscNY27RenderAdmin();
 
@@ -2282,6 +2329,10 @@ async function renderAdmin() {
       member
     ])
   );
+  if (isAdmin) {
+    dscLoyaltyMembers = membersById;
+    if ($('#dscLoyaltyRequestsFold')?.open) void dscLoadLoyaltyRequests();
+  }
 
   const {
     data: bookings,
@@ -2398,6 +2449,23 @@ async function renderAdmin() {
                       type="button"
                     >
                       12 lessen
+                    </button>
+
+                    <button
+                      class="primary"
+                      data-credit-add="${m.id}"
+                      data-amount="25"
+                      type="button"
+                    >
+                      25 lessen · 18 mnd · € 210
+                    </button>
+                    <button
+                      class="primary"
+                      data-credit-add="${m.id}"
+                      data-amount="50"
+                      type="button"
+                    >
+                      50 lessen · 18 mnd · € 400
                     </button>
 
                     <div style="margin:8px 0;">
@@ -2779,13 +2847,27 @@ async function deleteAnnouncement() {
    TRAINING TEGOED
 ========================= */
 
+// Kalendermaanden afronden op de laatste geldige dag van de doelmaand.
+// Een eerder toegekende langere geldigheidsduur mag nooit worden verkort.
+function dscCreditExpiry(amount, existing, now = new Date()) {
+  const expiry = new Date(now.getTime());
+  const day = expiry.getDate();
+  expiry.setDate(1);
+  expiry.setMonth(expiry.getMonth() + (dscLoyaltyPrice(amount) !== null ? 18 : 12));
+  const lastDay = new Date(expiry.getFullYear(), expiry.getMonth() + 1, 0).getDate();
+  expiry.setDate(Math.min(day, lastDay));
+  const previous = existing ? new Date(existing) : null;
+  return (previous && previous > expiry ? previous : expiry).toISOString();
+}
+
 async function changeCredit(userId, amount) {
+  if (!isAdmin || !session?.user?.id) { toast('Geen beheerdersrechten'); return; }
   const {
     data: customerProfile,
     error
   } = await supabaseClient
     .from('profiles')
-    .select('rides')
+    .select('rides,credit_expires_at')
     .eq('id', userId)
     .single();
 
@@ -2805,26 +2887,24 @@ async function changeCredit(userId, amount) {
   };
 
   if (amount > 0) {
-    const expiry = new Date();
-
-    expiry.setFullYear(
-      expiry.getFullYear() + 1
-    );
-
-    updateData.credit_expires_at =
-      expiry.toISOString();
+    updateData.credit_expires_at = dscCreditExpiry(amount, customerProfile.credit_expires_at);
   }
 
-  const {
-    error: updateError
-  } = await supabaseClient
+  // Alleen bijwerken als saldo én vervaldatum sinds het lezen niet zijn gewijzigd.
+  // Zo kan een gelijktijdige boeking niet verloren gaan door een beheeractie.
+  let update = supabaseClient
     .from('profiles')
     .update(updateData)
-    .eq('id', userId);
+    .eq('id', userId)
+    .eq('rides', customerProfile.rides);
+  update = customerProfile.credit_expires_at == null
+    ? update.is('credit_expires_at', null)
+    : update.eq('credit_expires_at', customerProfile.credit_expires_at);
+  const { data: updated, error: updateError } = await update.select('id').maybeSingle();
 
-  if (updateError) {
-    console.error(updateError);
-    toast('Training tegoed aanpassen mislukt');
+  if (updateError || !updated) {
+    if (updateError) console.error(updateError);
+    toast(updateError ? 'Training tegoed aanpassen mislukt' : 'Het tegoed is ondertussen gewijzigd. Controleer het saldo en probeer opnieuw.');
     return;
   }
 
@@ -3079,6 +3159,12 @@ if (trialLessonsBox) {
 }
 
 
+const dscLoyaltyFold = $('#dscLoyaltyRequestsFold');
+if (dscLoyaltyFold) dscLoyaltyFold.addEventListener('toggle', () => {
+  if (dscLoyaltyFold.open) void dscLoadLoyaltyRequests();
+});
+$('#dscLoyaltyRefresh')?.addEventListener('click', dscLoadLoyaltyRequests);
+
 const adminCustomersBox = $('#adminCustomers');
 
 if (adminCustomersBox) {
@@ -3111,6 +3197,7 @@ if (adminCustomersBox) {
       if (amount > 0) {
         const promo = addBtn.dataset.yearEndPromo === 'true';
         if (promo && !confirm(`Is de betaling voor deze actie ontvangen (16 t/m 31 december 2026) en is het tegoed nog niet bijgeschreven? Voeg ${amount} trainingen toe?`)) return;
+        if (dscLoyaltyPrice(amount) !== null && !confirm(`Is de betaling van € ${dscLoyaltyPrice(amount)} ontvangen en is dit loyaliteitstegoed nog niet bijgeschreven? Voeg ${amount} trainingen toe en verleng het volledige tegoed tot minimaal 18 maanden.`)) return;
         if (addBtn.disabled) return;
         addBtn.disabled = true;
         try {
@@ -3174,19 +3261,38 @@ setInterval(dscRenderYearEndPromo, 30000);
 
 $$('.buy').forEach(btn => {
   btn.onclick = async () => {
+    if (btn.disabled) return;
     dscRenderYearEndPromo();
     const rides = Number(btn.dataset.rides);
+    btn.disabled = true;
+    try {
+      const saved = await requestRideCard(rides);
+      if (!saved) return;
 
-    await requestRideCard(rides);
+      if (rides === 5) {
+        window.location.href =
+          'https://betaalverzoek.rabobank.nl/betaalverzoek/?id=TJssJBxBTbGjXTnYr7Tvnw';
+      }
 
-    if (rides === 5) {
-      window.location.href =
-        'https://betaalverzoek.rabobank.nl/betaalverzoek/?id=TJssJBxBTbGjXTnYr7Tvnw';
-    }
+      if (rides === 12) {
+        window.location.href =
+          'https://betaalverzoek.rabobank.nl/betaalverzoek/?id=9EANg5D3QCCgbQpY73u2Tw';
+      }
 
-    if (rides === 12) {
-      window.location.href =
-        'https://betaalverzoek.rabobank.nl/betaalverzoek/?id=9EANg5D3QCCgbQpY73u2Tw';
+      if (rides === 25) {
+        window.location.href =
+          'https://betaalverzoek.rabobank.nl/betaalverzoek/?id=hoPgKvyfRKCmQUCjshM4oA';
+      }
+
+      if (rides === 50) {
+        window.location.href =
+          'https://betaalverzoek.rabobank.nl/betaalverzoek/?id=tkHmd3bnQfm3QFnLQPW-tA';
+      }
+    } catch (error) {
+      console.error(error);
+      toast('Aanvraag kon niet worden bevestigd. Controleer je verbinding voordat je opnieuw aanvraagt.');
+    } finally {
+      btn.disabled = false;
     }
   };
 });

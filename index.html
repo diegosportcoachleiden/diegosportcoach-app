@@ -560,11 +560,31 @@
     <span class="dsc-buy-info">
       <strong>
         <span id="dscBuy12Title">12 trainingen</span>
-        <span class="dsc-deal-label">BESTE DEAL</span>
+        <span class="dsc-deal-label">VOORDEEL</span>
       </strong>
       <small id="dscBuy12Subtitle">€ 8,75 per training</small>
     </span>
     <strong class="dsc-buy-price">€ 105</strong>
+  </button>
+
+  <button class="secondary buy dsc-buy-option"
+          data-rides="25" type="button">
+    <span class="dsc-buy-info">
+      <strong>25 trainingen</strong>
+      <small>Loyaliteitstegoed · € 8,40 per training</small>
+      <small style="font-weight:700;color:#a34f16;">18 maanden geldig</small>
+    </span>
+    <strong class="dsc-buy-price">€ 210</strong>
+  </button>
+
+  <button class="secondary buy dsc-buy-option dsc-best-deal"
+          data-rides="50" type="button">
+    <span class="dsc-buy-info">
+      <strong>50 trainingen <span class="dsc-deal-label">BESTE DEAL</span></strong>
+      <small>Loyaliteitstegoed · € 8,00 per training</small>
+      <small style="font-weight:700;color:#a34f16;">18 maanden geldig</small>
+    </span>
+    <strong class="dsc-buy-price">€ 400</strong>
   </button>
 
 </div>
@@ -603,7 +623,9 @@
 
     <p>
       Je volledige tegoed is daarna opnieuw
-      <strong>1 jaar geldig vanaf de aanschafdatum.</strong>
+      <strong>minimaal 1 jaar geldig vanaf de aanschafdatum.</strong>
+      Bij aankoop van 25 of 50 trainingen geldt <strong>18 maanden</strong>.
+      Een langere bestaande geldigheidsduur blijft behouden.
     </p>
 
     <p>
@@ -777,7 +799,16 @@
     Klanten laden...
   </div>
 </section>
-  </details>    
+  </details>
+  <details class="admin-fold" id="dscLoyaltyRequestsFold">
+    <summary>🎟️ Aanvragen loyaliteitstegoed</summary>
+    <section class="card">
+      <h2>Aanvragen 25 en 50 trainingen</h2>
+      <p class="muted">Dit zijn geregistreerde aanvragen, geen betaalbevestigingen. Verwerk het tegoed pas via het klantenoverzicht zodra de betaling is ontvangen.</p>
+      <button id="dscLoyaltyRefresh" class="secondary" type="button">Aanvragen vernieuwen</button>
+      <div id="dscLoyaltyRequests" role="status" aria-live="polite"></div>
+    </section>
+  </details>
 <details class="admin-fold">
   <summary>🏋️ Training toevoegen</summary>
      <!-- TRAINING TOEVOEGEN -->
@@ -903,7 +934,7 @@
 
 <!-- Technische opstartbeveiliging: scripts worden uitsluitend vanaf de eigen app geladen. -->
 <noscript><p role="status" style="text-align:center;padding:12px">JavaScript is nodig om DiegoSportCoach te gebruiken. Schakel dit in en laad de app opnieuw.</p></noscript>
-<script id="dscBootLoader" data-sdk="supabase-2.121.0.js" data-app="app.js?v=114">
+<script id="dscBootLoader" data-sdk="supabase-2.121.0.js" data-app="app.js?v=117">
 (() => {
   const config = document.currentScript.dataset;
   const login = document.getElementById('loginView');
