@@ -1,10 +1,10 @@
-// DiegoSportCoach - stabiliteitsupdate v117
+// DiegoSportCoach - stabiliteitsupdate v118
 // Cache alleen openbare statische appbestanden. Geen Supabase-databasegegevens,
 // inlogverzoeken, wachtwoorden, sessies, aanmeldingen of trainingstegoeden.
 const APP_URL = self.registration.scope;
 const APP_BASE = new URL(APP_URL);
 const CACHE_PREFIX = 'dsc-shell-';
-const CACHE_NAME = CACHE_PREFIX + '20261228-v117';
+const CACHE_NAME = CACHE_PREFIX + '20261231-v118';
 
 const PUBLIC_FILES = new Set([
   'index.html', 'app.js', 'style.css', 'manifest.json', 'supabase-2.121.0.js',

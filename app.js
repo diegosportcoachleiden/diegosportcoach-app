@@ -451,6 +451,7 @@ let dscSignInBusy = false;
 let dscAuthGeneration = 0;
 let dscLoyaltyMembers = {};
 let dscLoyaltyRequestGeneration = 0;
+const dscLoyaltyDeleting = new Set();
 function dscAuthMessage(message, isError = false, reload = false) {
   const el = $('#authMsg');
   if (!el) return;
@@ -2251,13 +2252,66 @@ async function dscLoadLoyaltyRequests() {
       const date = r.created_at ? new Date(r.created_at) : null;
       const when = date && !Number.isNaN(date.getTime()) ? date.toLocaleString('nl-NL') : '';
       const details = [member?.email, when, r.status != null ? String(r.status) : null].filter(Boolean).map(esc).join(' · ');
-      return `<div class="lesson" style="margin-top:10px;"><div><strong>${esc(member?.name || 'Onbekende deelnemer')}</strong><div class="meta">${Number(r.rides)} trainingen · € ${dscLoyaltyPrice(r.rides)}</div>${details ? `<div class="meta">${details}</div>` : ''}</div></div>`;
+      const name = member?.name || 'Onbekende deelnemer';
+      const requestId = r.id == null ? '' : String(r.id);
+      const busy = dscLoyaltyDeleting.has(`${owner}:${requestId}`);
+      const removeButton = requestId ? `<button class="danger" type="button" data-dsc-loyalty-delete="${esc(requestId)}" data-request-name="${esc(name)}" data-request-rides="${Number(r.rides)}" aria-label="Verwijder aanvraag van ${esc(name)} voor ${Number(r.rides)} trainingen" ${busy ? 'disabled' : ''}>${busy ? 'Verwijderen…' : 'Verwijderen'}</button>` : '';
+      return `<div class="lesson" style="margin-top:10px;"><div style="flex:1;min-width:0;overflow-wrap:anywhere;"><strong>${esc(name)}</strong><div class="meta">${Number(r.rides)} trainingen · € ${dscLoyaltyPrice(r.rides)}</div>${details ? `<div class="meta">${details}</div>` : ''}</div>${removeButton}</div>`;
     }).join('');
     if (rows.length === 200) box.insertAdjacentHTML('beforeend', '<p class="muted">Maximaal 200 aanvragen worden getoond.</p>');
   } catch (error) {
     if (session?.user?.id === owner && generation === dscLoyaltyRequestGeneration) {
       console.error('Loyaliteitsaanvragen ophalen:', error);
       box.textContent = 'Aanvragen konden niet worden geladen. Probeer opnieuw.';
+    }
+  }
+}
+
+// Alleen de aangewezen loyaliteitsaanvraag verwijderen; Supabase controleert
+// de beheerdersrechten opnieuw. Geen wijziging aan tegoed of betaalgegevens.
+async function dscDeleteLoyaltyRequest(button) {
+  const owner = session?.user?.id;
+  if (!isAdmin || !owner || !button || button.disabled) return;
+  const generation = dscAuthGeneration;
+  const requestId = button.dataset.dscLoyaltyDelete;
+  const rides = Number(button.dataset.requestRides);
+  if (!requestId || dscLoyaltyPrice(rides) === null) return;
+  const key = `${owner}:${requestId}`;
+  if (dscLoyaltyDeleting.has(key)) return;
+  const name = button.dataset.requestName || 'deze deelnemer';
+  if (!confirm(`Wil je de aanvraag van ${name} voor ${rides} trainingen (€ ${dscLoyaltyPrice(rides)}) definitief verwijderen?\n\nControleer eerst of de betaling is verwerkt. Alleen de aanvraag wordt verwijderd; een betaling of bestaand trainingstegoed wordt niet aangepast.`)) return;
+
+  dscLoyaltyDeleting.add(key);
+  button.disabled = true;
+  button.textContent = 'Verwijderen…';
+  const stillAdmin = () => isAdmin && session?.user?.id === owner && dscAuthGeneration === generation;
+  let refresh = false;
+  try {
+    const { data, error } = await supabaseClient.rpc('dsc_admin_delete_loyalty_request', {
+      p_request_id: requestId
+    });
+    if (!stillAdmin()) return;
+    if (error) throw error;
+    refresh = true;
+    toast(data === true ? 'Aanvraag verwijderd' : 'Aanvraag is niet meer aanwezig.');
+  } catch (error) {
+    if (stillAdmin()) {
+      console.error('Loyaliteitsaanvraag verwijderen:', error);
+      toast('Aanvraag verwijderen kon niet worden bevestigd. Vernieuw het overzicht en probeer zo nodig opnieuw.');
+    }
+  } finally {
+    dscLoyaltyDeleting.delete(key);
+    if (stillAdmin()) {
+      if (refresh) {
+        await dscLoadLoyaltyRequests();
+      } else {
+        for (const current of $$('#dscLoyaltyRequests [data-dsc-loyalty-delete]')) {
+          if (current.dataset.dscLoyaltyDelete === requestId) {
+            current.disabled = false;
+            current.textContent = 'Verwijderen';
+          }
+        }
+      }
     }
   }
 }
@@ -3164,6 +3218,10 @@ if (dscLoyaltyFold) dscLoyaltyFold.addEventListener('toggle', () => {
   if (dscLoyaltyFold.open) void dscLoadLoyaltyRequests();
 });
 $('#dscLoyaltyRefresh')?.addEventListener('click', dscLoadLoyaltyRequests);
+$('#dscLoyaltyRequests')?.addEventListener('click', e => {
+  const button = e.target.closest('[data-dsc-loyalty-delete]');
+  if (button) void dscDeleteLoyaltyRequest(button);
+});
 
 const adminCustomersBox = $('#adminCustomers');
 
